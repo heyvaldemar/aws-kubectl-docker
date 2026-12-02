@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.3] - 2026-12-02
+
 ### Added
 
 - SPDX and CycloneDX SBOMs for each architecture, and an OpenVEX document for each architecture and for the index, attached to every published image as cosign attestations signed by the publish workflow's identity. The VEX starts honest: every finding nobody has reviewed is `under_investigation`; `vex/decisions.json` holds the reviews.
@@ -333,7 +335,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `runAsGroup: 0`, `fsGroup: 0`. See the README "Breaking Changes in v2.0" section
   for the full spec.
 
-[Unreleased]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.2...HEAD
+[Unreleased]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.3...HEAD
+[2.3.3]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.2...v2.3.3
 [2.3.2]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.2.1...v2.3.0
