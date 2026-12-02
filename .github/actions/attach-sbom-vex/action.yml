@@ -57,6 +57,7 @@ runs:
         set -euo pipefail
         cosign verify "${IMAGE}@${INDEX}" \
           --certificate-identity "https://github.com/${GITHUB_WORKFLOW_REF}" \
+          --certificate-github-workflow-sha "$GITHUB_SHA" \
           --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
 
     - name: Install syft
