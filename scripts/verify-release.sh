@@ -44,7 +44,7 @@ done
 cosign verify-attestation "$IMAGE@$INDEX" --type openvex --certificate-identity-regexp "$ID_REGEXP" --certificate-oidc-issuer "$ISSUER" > /dev/null
 
 step "the scanner, without and with the VEX"
-cosign verify-attestation "$IMAGE@$AMD64" --type openvex --certificate-identity-regexp "$ID_REGEXP" --certificate-oidc-issuer "$ISSUER" | jq -r '.payload' | base64 -d | jq '.predicate' > vex.openvex.json
+cosign verify-attestation "$IMAGE@$AMD64" --type openvex --certificate-identity-regexp "$ID_REGEXP" --certificate-oidc-issuer "$ISSUER" | jq -rs '.[-1].payload' | base64 -d | jq '.predicate' > vex.openvex.json
 before="$(grype "$IMAGE@$AMD64" -o json | jq '.matches | length')"
 after="$(grype "$IMAGE@$AMD64" --vex vex.openvex.json -o json | jq '.matches | length')"
 echo "findings without the VEX: ${before}; with it: ${after}"
