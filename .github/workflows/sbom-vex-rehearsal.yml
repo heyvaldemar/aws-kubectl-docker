@@ -6,7 +6,7 @@ name: SBOM and VEX rehearsal
 # request that changes those steps, so a change to them is shown working on the
 # real image before it can reach the pipeline that publishes.
 #
-# The copy goes to ghcr.io/heyvaldemar/aws-kubectl-rehearsal, signed by this
+# The copy goes to ghcr.io/heyvaldemar/aws-kubectl-rehearsal-<run id>, signed by this
 # workflow's own identity (a keyless signature from a pull request run), so the
 # check is scripts/verify-release.sh with the identity of this file.
 
@@ -37,7 +37,10 @@ jobs:
       id-token: write
     env:
       SOURCE: heyvaldemar/aws-kubectl:latest
-      COPY: ghcr.io/heyvaldemar/aws-kubectl-rehearsal
+      # One package per run: the copy has the digests of the published image, and a
+      # second run on the same package would add a second attestation of each
+      # kind to the same digest, which a person reading one of them never meets.
+      COPY: ghcr.io/heyvaldemar/aws-kubectl-rehearsal-${{ github.run_id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +58,7 @@ jobs:
         id: copy
         run: |
           set -euo pipefail
-          tag="rehearsal-${GITHUB_RUN_ID}"
+          tag=rehearsal
           docker buildx imagetools create -t "${COPY}:${tag}" "$SOURCE"
           index="$(docker buildx imagetools inspect "${COPY}:${tag}" --format '{{.Manifest.Digest}}')"
           [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for the copy"; exit 1; }
