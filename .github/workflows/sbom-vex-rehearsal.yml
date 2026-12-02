@@ -1,0 +1,89 @@
+name: SBOM and VEX rehearsal
+
+# Runs the steps that attach SBOMs and a VEX to a pushed image, on a copy of the
+# image that is already published, in a registry that is not Docker Hub, and
+# checks the result with the commands the README gives. It runs on a pull
+# request that changes those steps, so a change to them is shown working on the
+# real image before it can reach the pipeline that publishes.
+#
+# The copy goes to ghcr.io/heyvaldemar/aws-kubectl-rehearsal, signed by this
+# workflow's own identity (a keyless signature from a pull request run), so the
+# check is scripts/verify-release.sh with the identity of this file. The copy has
+# the digests of the published image, so every run adds one more attestation of
+# each kind to the same digests; the VEX is read as the newest one, which is also
+# what a person meets after a re-run of a publish job.
+
+on:
+  pull_request:
+    paths:
+      - ".github/actions/attach-sbom-vex/**"
+      - ".github/workflows/sbom-vex-rehearsal.yml"
+      - "scripts/attest-digest.sh"
+      - "scripts/make-vex.py"
+      - "scripts/verify-release.sh"
+      - "vex/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    name: Attach and verify on a copy of the published image
+    runs-on: ubuntu-latest
+    # A pull request from a fork has no token that can write a package.
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      SOURCE: heyvaldemar/aws-kubectl:latest
+      COPY: ghcr.io/heyvaldemar/aws-kubectl-rehearsal
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy the published image, with the same digests
+        id: copy
+        run: |
+          set -euo pipefail
+          tag="rehearsal-${GITHUB_RUN_ID}"
+          docker buildx imagetools create -t "${COPY}:${tag}" "$SOURCE"
+          index="$(docker buildx imagetools inspect "${COPY}:${tag}" --format '{{.Manifest.Digest}}')"
+          [[ "$index" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for the copy"; exit 1; }
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "index=${index}" >> "$GITHUB_OUTPUT"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: "v2.6.1"
+
+      - name: Sign the copy, as the publish workflow signs what it pushes
+        run: |
+          set -euo pipefail
+          IMAGE="$COPY" DIGEST="${{ steps.copy.outputs.index }}" scripts/sign-digest.sh
+
+      - name: Attach the SBOMs and the VEX
+        uses: ./.github/actions/attach-sbom-vex
+        with:
+          image: ${{ env.COPY }}
+          digest: ${{ steps.copy.outputs.index }}
+          name: rehearsal
+
+      # grype and cosign are on the path from the steps above.
+      - name: Verify the copy the way the README says
+        env:
+          IDENTITY_REGEXP: ^https://github.com/${{ github.repository }}/.github/workflows/sbom-vex-rehearsal.yml@refs/.+$
+        run: scripts/verify-release.sh "$COPY" "${{ steps.copy.outputs.tag }}"

@@ -48,6 +48,12 @@ jobs:
           shopt -s nullglob globstar
           shellcheck scripts/**/*.sh tests/**/*.sh
 
+      - name: The VEX generator, shown each rule it exists for
+        run: python3 -I tests/test_vex.py
+
+      - name: README.md shows every command scripts/verify-release.sh runs
+        run: tests/readme-commands.sh
+
   versions:
     name: Resolve the kubectl lines to build
     runs-on: ubuntu-latest
@@ -435,6 +441,17 @@ jobs:
           image: ${{ env.IMAGE_NAME }}
           digest: ${{ steps.build.outcome == 'success' && steps.build.outputs.digest || '' }}
           tags: ${{ steps.meta.outputs.tags }}
+
+      # SBOMs (SPDX, CycloneDX) and a VEX (OpenVEX) as cosign attestations, per
+      # architecture. After the step above on purpose: the digest is signed and
+      # named by then, and a failure here moves no tag, but fails the job.
+      - name: Attach the SBOMs and the VEX as signed attestations
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.build.outcome == 'success' }}
+        uses: ./.github/actions/attach-sbom-vex
+        with:
+          image: ${{ env.IMAGE_NAME }}
+          digest: ${{ steps.build.outputs.digest }}
+          name: kube-${{ matrix.line.minor }}
 
   scan-trivy:
     name: Scan published kubectl ${{ matrix.line.minor }} with Trivy

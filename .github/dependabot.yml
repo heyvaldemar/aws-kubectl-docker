@@ -15,6 +15,7 @@ updates:
     directories:
       - "/"
       - "/.github/actions/sign-attest-verify"
+      - "/.github/actions/attach-sbom-vex"
     schedule:
       interval: "weekly"
     groups:

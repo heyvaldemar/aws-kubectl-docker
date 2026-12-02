@@ -1,0 +1,159 @@
+name: Attach the SBOMs and the VEX to a pushed image as signed attestations
+description: SPDX and CycloneDX SBOMs and an OpenVEX document, per architecture, as keyless cosign attestations.
+
+# What a person verifying the image can ask the registry for, beyond the
+# signature: what is in each architecture (SPDX and CycloneDX), and, finding by
+# finding, whether the scanner's findings apply (OpenVEX). Each is a cosign
+# attestation, signed keyless by this run, stored beside the image as
+# sha256-<hex>.att, where `cosign verify-attestation` looks for it.
+#
+# It runs AFTER sign-attest-verify: the digest is signed and its signature has
+# been checked before any of this starts (this adds a signature on each
+# architecture's own digest), and a failure here never un-names or
+# moves a tag. It fails the job all the same, so a missing attestation is seen.
+#
+# The VEX is honest and starts empty: a finding nobody has reviewed is
+# `under_investigation` (vex/decisions.json holds only what a person decided).
+
+inputs:
+  image:
+    description: The repository the build pushed to, without a tag (heyvaldemar/aws-kubectl).
+    required: true
+  digest:
+    description: The digest of the multi-architecture image index that was pushed.
+    required: true
+  name:
+    description: A short name for the files this writes (kube-1.37).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Is cosign v2.6.1 installed
+      id: cosign
+      shell: bash
+      run: |
+        if command -v cosign >/dev/null && cosign version 2>/dev/null | grep -Eq '^GitVersion:[[:space:]]+v2\.6\.1$'; then
+          echo "installed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "installed=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Install cosign
+      if: ${{ steps.cosign.outputs.installed != 'true' }}
+      uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      with:
+        cosign-release: "v2.6.1"
+
+    - name: Install syft
+      id: syft
+      uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      with:
+        syft-version: v1.57.2
+
+    - name: Put syft on the path
+      shell: bash
+      env:
+        CMD: ${{ steps.syft.outputs.cmd }}
+      run: |
+        set -euo pipefail
+        [ -n "${CMD:-}" ] && [ -x "$CMD" ] || { echo "::error::syft was not installed"; exit 1; }
+        printf '%s\n' "$(cd "$(dirname "$CMD")" && pwd)" >> "$GITHUB_PATH"
+
+    - name: Install grype
+      id: grype
+      uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+      with:
+        grype-version: v0.122.1
+
+    - name: Put grype on the path
+      shell: bash
+      env:
+        CMD: ${{ steps.grype.outputs.cmd }}
+      run: |
+        set -euo pipefail
+        [ -n "${CMD:-}" ] && [ -x "$CMD" ] || { echo "::error::grype was not installed"; exit 1; }
+        printf '%s\n' "$(cd "$(dirname "$CMD")" && pwd)" >> "$GITHUB_PATH"
+
+    - name: The architectures the index names
+      id: arch
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        INDEX: ${{ inputs.digest }}
+      run: |
+        set -euo pipefail
+        [[ "$INDEX" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::not an image digest: ${INDEX}"; exit 1; }
+        raw="$(docker buildx imagetools inspect "${IMAGE}@${INDEX}" --raw)"
+        for arch in amd64 arm64; do
+          d="$(printf '%s' "$raw" | jq -r --arg a "$arch" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $a) | .digest')"
+          [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the index has no single ${arch} image: ${d}"; exit 1; }
+          echo "${arch}=${d}" >> "$GITHUB_OUTPUT"
+        done
+
+    - name: SBOMs and scanner findings for each architecture
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        NAME: ${{ inputs.name }}
+        AMD64: ${{ steps.arch.outputs.amd64 }}
+        ARM64: ${{ steps.arch.outputs.arm64 }}
+      run: |
+        set -euo pipefail
+        mkdir -p "${RUNNER_TEMP}/sbom-vex"
+        out="${RUNNER_TEMP}/sbom-vex"
+        for arch in amd64 arm64; do
+          case "$arch" in amd64) digest="$AMD64" ;; arm64) digest="$ARM64" ;; esac
+          ref="${IMAGE}@${digest}"
+          syft "registry:${ref}" \
+            -o "spdx-json=${out}/${NAME}-${arch}.spdx.json" \
+            -o "cyclonedx-json=${out}/${NAME}-${arch}.cdx.json"
+          grype "registry:${ref}" -o json > "${out}/grype-${arch}.json"
+        done
+
+    - name: Write the VEX
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        INDEX: ${{ inputs.digest }}
+        NAME: ${{ inputs.name }}
+        AMD64: ${{ steps.arch.outputs.amd64 }}
+        ARM64: ${{ steps.arch.outputs.arm64 }}
+      run: |
+        set -euo pipefail
+        out="${RUNNER_TEMP}/sbom-vex"
+        # The product id grype matches against the image it scans: the name and
+        # the digest of the manifest it is given. A qualifier it does not
+        # compute itself (arch, repository_url) makes the statement miss.
+        purl() { printf 'pkg:oci/%s@sha256%%3A%s' "${IMAGE##*/}" "${1#sha256:}"; }
+        python3 -I scripts/make-vex.py --warn-only \
+          --decisions vex/decisions.json \
+          --id "https://github.com/${GITHUB_REPOSITORY}/vex/${NAME}/${INDEX#sha256:}" \
+          --timestamp "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+          --product "$(purl "$INDEX")" \
+          --scan "$(purl "$AMD64")|${out}/grype-amd64.json" \
+          --scan "$(purl "$ARM64")|${out}/grype-arm64.json" \
+          --out "${out}/${NAME}.openvex.json" --summary "$GITHUB_STEP_SUMMARY"
+
+    - name: Attach the SBOMs and the VEX as attestations
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        INDEX: ${{ inputs.digest }}
+        NAME: ${{ inputs.name }}
+        AMD64: ${{ steps.arch.outputs.amd64 }}
+        ARM64: ${{ steps.arch.outputs.arm64 }}
+      run: |
+        set -euo pipefail
+        out="${RUNNER_TEMP}/sbom-vex"
+        for arch in amd64 arm64; do
+          case "$arch" in amd64) digest="$AMD64" ;; arm64) digest="$ARM64" ;; esac
+          # The index is signed by sign-attest-verify; each architecture's image
+          # gets its own signature here, so a person who pulls one by digest
+          # can verify it without going through the index.
+          IMAGE="$IMAGE" DIGEST="$digest" scripts/sign-digest.sh
+          IMAGE="$IMAGE" DIGEST="$digest" TYPE=spdxjson PREDICATE="${out}/${NAME}-${arch}.spdx.json" scripts/attest-digest.sh
+          IMAGE="$IMAGE" DIGEST="$digest" TYPE=cyclonedx PREDICATE="${out}/${NAME}-${arch}.cdx.json" scripts/attest-digest.sh
+          IMAGE="$IMAGE" DIGEST="$digest" TYPE=openvex PREDICATE="${out}/${NAME}.openvex.json" scripts/attest-digest.sh
+        done
+        IMAGE="$IMAGE" DIGEST="$INDEX" TYPE=openvex PREDICATE="${out}/${NAME}.openvex.json" scripts/attest-digest.sh
