@@ -8,7 +8,8 @@ description: SPDX and CycloneDX SBOMs and an OpenVEX document, per architecture,
 # sha256-<hex>.att, where `cosign verify-attestation` looks for it.
 #
 # It runs AFTER sign-attest-verify: the digest is signed and its signature has
-# been checked before any of this starts, and a failure here never un-names or
+# been checked before any of this starts (this adds a signature on each
+# architecture's own digest), and a failure here never un-names or
 # moves a tag. It fails the job all the same, so a missing attestation is seen.
 #
 # The VEX is honest and starts empty: a finding nobody has reviewed is
@@ -147,6 +148,10 @@ runs:
         out="${RUNNER_TEMP}/sbom-vex"
         for arch in amd64 arm64; do
           case "$arch" in amd64) digest="$AMD64" ;; arm64) digest="$ARM64" ;; esac
+          # The index is signed by sign-attest-verify; each architecture's image
+          # gets its own signature here, so a person who pulls one by digest
+          # can verify it without going through the index.
+          IMAGE="$IMAGE" DIGEST="$digest" scripts/sign-digest.sh
           IMAGE="$IMAGE" DIGEST="$digest" TYPE=spdxjson PREDICATE="${out}/${NAME}-${arch}.spdx.json" scripts/attest-digest.sh
           IMAGE="$IMAGE" DIGEST="$digest" TYPE=cyclonedx PREDICATE="${out}/${NAME}-${arch}.cdx.json" scripts/attest-digest.sh
           IMAGE="$IMAGE" DIGEST="$digest" TYPE=openvex PREDICATE="${out}/${NAME}.openvex.json" scripts/attest-digest.sh

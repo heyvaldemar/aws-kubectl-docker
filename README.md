@@ -172,7 +172,7 @@ ARM64="$(docker buildx imagetools inspect "$IMAGE:$TAG" --raw | jq -r '.manifest
 cosign verify "$IMAGE:$TAG" --certificate-identity-regexp "$ID_REGEXP" --certificate-oidc-issuer "$ISSUER"
 ```
 
-**The signature and the attestations on each architecture.** The SBOMs (`spdxjson`, `cyclonedx`) and the VEX (`openvex`) are attestations signed by the same identity:
+**The signature and the attestations on each architecture.** Each architecture's image carries its own signature. The SBOMs (`spdxjson`, `cyclonedx`) and the VEX (`openvex`) are attestations signed by the same identity:
 
 ```bash
 for DIGEST in "$AMD64" "$ARM64"; do
