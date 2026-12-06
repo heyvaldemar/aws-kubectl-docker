@@ -468,7 +468,7 @@ The patterns in this image are codified as a reusable standard at [`heyvaldemar/
 - Multi-stage Dockerfile with base-image digest pinning
 - Full OCI labels (`org.opencontainers.image.*`)
 - BuildKit attestations (SBOM + SLSA `provenance: mode=max`)
-- Cosign keyless signing via Sigstore (with rationale for pinning Cosign v2.6.1 over v3.x)
+- Cosign keyless signing via Sigstore (with rationale for pinning Cosign v2.6.6 over v3.x)
 - Tag retention + Docker Hub immutability policy
 - Weekly base-image rebuild via cron
 - Pinning guidance documentation for downstream consumers

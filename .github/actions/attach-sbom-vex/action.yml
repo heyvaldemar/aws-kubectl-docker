@@ -29,11 +29,11 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Is cosign v2.6.1 installed
+    - name: Is cosign v2.6.6 installed
       id: cosign
       shell: bash
       run: |
-        if command -v cosign >/dev/null && cosign version 2>/dev/null | grep -Eq '^GitVersion:[[:space:]]+v2\.6\.1$'; then
+        if command -v cosign >/dev/null && cosign version 2>/dev/null | grep -Eq '^GitVersion:[[:space:]]+v2\.6\.6$'; then
           echo "installed=true" >> "$GITHUB_OUTPUT"
         else
           echo "installed=false" >> "$GITHUB_OUTPUT"
@@ -43,7 +43,7 @@ runs:
       if: ${{ steps.cosign.outputs.installed != 'true' }}
       uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       with:
-        cosign-release: "v2.6.1"
+        cosign-release: "v2.6.6"
 
     # Nothing is attached to a digest this run did not sign: a build whose
     # signing failed names no tag, and has no business collecting attestations
