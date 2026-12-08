@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The smoke test runs the image as an arbitrary UID with GID 0.** OpenShift's `restricted-v2` SCC does not run the image as 10001: it picks a UID from the namespace's range (`1000680000` and the like), keeps GID 0, drops every capability and leaves that UID without an `/etc/passwd` entry. `scripts/smoke-test.sh` now runs `--user 1000680000:0 --cap-drop ALL --security-opt no-new-privileges`, requires `HOME=/home/app` to be writable, `aws --version` and `kubectl version --client` to work, and `aws configure set` and `kubectl config set-context` to write their files under `HOME`. The README has promised "OpenShift-compatible out of the box" since v2.0.0 with no test behind it; the image already passed (checked on the published `latest` of 2026-12-08), and now a rebuild that loses `chmod g=u` on `/home/app` while keeping the 10001 owner, which the old checks pass, is noticed: `tests/plants.tsv` has the plant, and it fails on that line. Tests only: nothing in the image changes.
+
 ## [2.3.4] - 2026-12-08
 
 ### Added
