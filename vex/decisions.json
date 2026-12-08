@@ -1,3 +1,30 @@
 {
-  "decisions": []
+  "comment": "Reviewed decisions about findings in the published image; scripts/make-vex.py reads this file. A finding no decision covers is published as under_investigation, never as not affected, and a decision that says not_affected needs a claim that is checked on every image. This image is Ubuntu 26.04 with AWS CLI v2, kubectl and the tools a deploy job calls (jq, envsubst, curl, unzip), and CI jobs of people this repository does not know run it: nothing in it can honestly be called out of the execute path. These are therefore standing rules that say what is true of every finding and what is done about it; none says not_affected.",
+  "decisions": [
+    {
+      "vulnerability": "*",
+      "fix": "not_available",
+      "status": "affected",
+      "reviewed": "2026-12-08",
+      "evidence": "The scanner matched {package} {version}, which is installed in this image, to this advisory (severity {severity}). No fixed version is published, and AWS CLI, kubectl and the base's tools are what a job runs, which leaves nothing here to show the vulnerable code is out of reach, so it is treated as affected.",
+      "action_statement": "No fixed version of {package} exists yet. Ubuntu's fix reaches this image in one of two ways: the Monday rebuild installs the newest version of the packages the Dockerfile names (ca-certificates, curl, jq, gettext-base, unzip) and what they need, and the rest of the base comes with the pinned base image, which moves by a pull request when the base is rebuilt. Until a fix exists the newest image is all a user can apply."
+    },
+    {
+      "vulnerability": "*",
+      "fix": "available",
+      "purl_prefix": "pkg:deb/",
+      "status": "affected",
+      "reviewed": "2026-12-08",
+      "evidence": "The scanner matched {package} {version}, which is installed in this image, to this advisory (severity {severity}); Ubuntu has published a fixed version ({fix_versions}). Aws cli, kubectl and the base's tools are what a job runs, which leaves nothing here to show the vulnerable code is out of reach, so it is treated as affected until the fix is installed.",
+      "action_statement": "Pull the newest image if {package} is one the Dockerfile installs (ca-certificates, curl, jq, gettext-base, unzip and what they need): the Monday rebuild takes {fix_versions}. A package that comes with the base image moves when the base image's pin does, by a pull request."
+    },
+    {
+      "vulnerability": "*",
+      "fix": "available",
+      "status": "affected",
+      "reviewed": "2026-12-08",
+      "evidence": "The scanner matched {package} {version}, which is bundled in AWS CLI v2 (which carries its own Python and libraries) or compiled into kubectl, to this advisory (severity {severity}); a fixed version ({fix_versions}) exists. Aws cli, kubectl and the base's tools are what a job runs, which leaves nothing here to show the vulnerable code is out of reach, so it is treated as affected until the fix is in the image.",
+      "action_statement": "A fixed version ({fix_versions}) of {package} exists. AWS CLI v2 and kubectl are downloaded at their newest release when the image is built, so the Monday rebuild takes a release that carries the fix; where upstream has not released one, nothing in this repository can move it."
+    }
+  ]
 }

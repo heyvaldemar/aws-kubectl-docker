@@ -12,7 +12,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The commands in the script, one per line, with the output redirect that keeps
 # CI logs short taken off (a reader wants to see the output).
 commands() {
-  grep -E '^[[:space:]]*(cosign|slsa-verifier|grype) ' "$1" | sed -E 's/^[[:space:]]+//; s/ > \/dev\/null$//' | { grep -v -e '--source-branch' || true; }
+  grep -E '^[[:space:]]*(cosign|slsa-verifier|grype) ' "$1" | sed -E 's/^[[:space:]]+//; s/ > \/dev\/null$//'
 }
 
 missing=0

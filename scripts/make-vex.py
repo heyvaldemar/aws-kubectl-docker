@@ -20,6 +20,17 @@ What comes out: one statement per finding, with the status a person decided,
 or `under_investigation` when nobody has. A finding is never given a better
 status than a decision says, and a decision is never invented for it.
 
+Two kinds of decision:
+  * a decision about a CVE, or about every CVE of one package, that rests on a
+    claim: `not_affected` only ever comes from one of these, with evidence;
+  * a standing rule: `"vulnerability": "*"`, no package, `"status": "affected"`,
+    and a `fix` (available | not_available) it applies to, optionally a
+    `purl_prefix` (pkg:deb/, pkg:golang/, ...). It says what is true of every
+    finding nothing better covers: the scanner matched a package that is in
+    the image, and what is done about it. It can never say not_affected.
+    {package}, {version}, {severity} and {fix_versions} in its texts are
+    filled in per finding.
+
 Exit status 1 when a finding of critical or high severity has a fixed version
 available and no decision (a rebuild can remove it, so nothing is published
 until it is rebuilt or somebody has written down why it does not apply), or
@@ -61,8 +72,15 @@ def load_decisions(path):
         for key in ("vulnerability", "status", "reviewed", "evidence"):
             if not d.get(key):
                 die(f"{where}: `{key}` is missing")
-        if d["vulnerability"] == "*" and not d.get("claim"):
-            die(f"{where}: a decision for every CVE of a package needs a claim that is checked")
+        rule = d["vulnerability"] == "*" and not d.get("claim")
+        if rule:
+            if d["status"] != "affected" or d.get("fix") not in ("available", "not_available"):
+                die(f"{where}: a decision for every CVE needs a claim that is checked; "
+                    "without one it can only be an `affected` rule that names the fix state it applies to")
+            if d.get("package") or d.get("packages"):
+                die(f"{where}: a standing rule covers every package; a decision for one package needs a claim")
+        if d.get("fix") not in (None, "available", "not_available"):
+            die(f"{where}: `fix` is available or not_available")
         if d["status"] not in STATUSES:
             die(f"{where}: status `{d['status']}` is not one of {', '.join(STATUSES)}")
         if d["status"] == "not_affected":
@@ -93,6 +111,7 @@ def load_findings(path):
             "id": vuln["id"],
             "severity": (vuln.get("severity") or "unknown").lower(),
             "fixed": fix.get("state") == "fixed",
+            "fix_versions": ", ".join(fix.get("versions") or []),
             "package": art["name"],
             "version": art.get("version", ""),
             "purl": art.get("purl", ""),
@@ -109,11 +128,23 @@ def decide(finding, decisions):
         pkgs = d.get("packages") or ([d["package"]] if d.get("package") else [])
         if pkgs and finding["package"] not in pkgs:
             continue
-        # A decision for this very CVE beats one for every CVE of a package.
+        if d.get("fix") and (d["fix"] == "available") != finding["fixed"]:
+            continue
+        if d.get("purl_prefix") and not finding["purl"].startswith(d["purl_prefix"]):
+            continue
+        # A decision for this very CVE beats one for every CVE of a package,
+        # and that beats a standing rule.
         rank = (d["vulnerability"] != "*", bool(pkgs))
         if best is None or rank > best[0]:
             best = (rank, d)
     return best[1] if best else None
+
+
+def fill(text, finding):
+    """{package}, {version}, {severity} and {fix_versions} of one finding."""
+    for key in ("package", "version", "severity", "fix_versions"):
+        text = text.replace("{" + key + "}", finding.get(key) or "none")
+    return text
 
 
 def load_claims(path):
@@ -153,7 +184,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--decisions", required=True)
     ap.add_argument("--claims")
-    ap.add_argument("--source-commit", help="the llama.cpp commit the images were built from")
+    ap.add_argument("--source-commit", help="the upstream commit the images were built from, for decisions that rest on a source review")
     ap.add_argument("--id", required=True, dest="doc_id")
     ap.add_argument("--author", default="Vladimir Mikhalev (heyvaldemar)")
     ap.add_argument("--timestamp", required=True)
@@ -172,7 +203,7 @@ def main():
     bad_claims = []
     for d in decisions:
         if d.get("source_commit") and d["source_commit"] != args.source_commit:
-            bad_claims.append((f"source review of {d['vulnerability']}", "this build", f"reviewed at llama.cpp {d['source_commit'][:12]}, built from {(args.source_commit or 'an unknown commit')[:12]}: review it again"))
+            bad_claims.append((f"source review of {d['vulnerability']}", "this build", f"reviewed at upstream commit {d['source_commit'][:12]}, built from {(args.source_commit or 'an unknown commit')[:12]}: review it again"))
         if d.get("claim") and d["claim"] not in claims:
             die(f"decision for {d['vulnerability']} rests on claim `{d['claim']}`, which {args.claims or 'no claims file'} does not define")
 
@@ -240,12 +271,16 @@ def main():
                 blocked.append(f)
         else:
             st["status"] = d["status"]
-            st["status_notes"] = d["evidence"] + f" (reviewed {d['reviewed']})"
+            # A fix that exists is not a decision that makes the finding go away:
+            # a standing rule says what happens, and the finding is still listed.
+            if f["fixed"] and f["severity"] in BLOCKING and d["status"] == "affected" and d.get("fix") == "available":
+                blocked.append(f)
+            st["status_notes"] = fill(d["evidence"], f) + f" (reviewed {d['reviewed']})"
             if d["status"] == "not_affected":
                 st["justification"] = d["justification"]
-                st["impact_statement"] = d["impact_statement"]
+                st["impact_statement"] = fill(d["impact_statement"], f)
             if d["status"] == "affected":
-                st["action_statement"] = d["action_statement"]
+                st["action_statement"] = fill(d["action_statement"], f)
                 st["action_statement_timestamp"] = args.timestamp
         statements.append(st)
 
@@ -263,7 +298,8 @@ def main():
         json.dump(doc, fh, indent=2, sort_keys=False)
         fh.write("\n")
 
-    stale = [d for d in decisions if id(d) not in used]
+    # A standing rule matches nothing in a week with no such finding, which is fine.
+    stale = [d for d in decisions if id(d) not in used and d.get("claim") or id(d) not in used and d["vulnerability"] != "*"]
     counts = {}
     for s in statements:
         counts[s["status"]] = counts.get(s["status"], 0) + 1
@@ -273,7 +309,7 @@ def main():
     for cid, purl, why in bad_claims:
         lines.append(f"BLOCKED: claim `{cid}` does not hold for {purl}: {why}")
     for f in blocked:
-        lines.append(f"{'WARNING (does not stop the release)' if args.warn_only else 'BLOCKED'}: {f['id']} ({f['severity']}) in {f['package']} {f['version']} has a fix and no decision")
+        lines.append(f"{'WARNING (does not stop the release)' if args.warn_only else 'BLOCKED'}: {f['id']} ({f['severity']}) in {f['package']} {f['version']} has a fix and no decision that makes it go away")
     text = "\n".join(lines)
     print(text)
     if args.summary:
