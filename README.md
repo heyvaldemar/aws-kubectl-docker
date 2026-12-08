@@ -128,7 +128,7 @@ docker buildx imagetools inspect heyvaldemar/aws-kubectl:2.0.0 \
 
 - **GitHub Actions / GitLab CI pipelines**: one image instead of installing aws-cli + kubectl + jq separately in every job
 - **EKS cluster operations**: AWS auth via aws-cli, then kubectl against the cluster, in a single container
-- **OpenShift / Pod Security Admission `restricted` namespaces**: the non-root default (UID 10001, GID 0) meets `runAsNonRoot`; the pod spec sets the rest of the `restricted` profile (`allowPrivilegeEscalation: false`, drop `ALL` capabilities, `RuntimeDefault` seccomp)
+- **OpenShift / Pod Security Admission `restricted` namespaces**: the non-root default (UID 10001, GID 0) meets `runAsNonRoot`, and the smoke test runs the image as an arbitrary UID with GID 0 (`--user 1000680000:0`, every capability dropped, as `restricted-v2` assigns it) and has `aws` and `kubectl` write their configuration under `HOME`; the pod spec sets the rest of the `restricted` profile (`allowPrivilegeEscalation: false`, drop `ALL` capabilities, `RuntimeDefault` seccomp)
 - **Multi-cluster scripting**: consistent tooling across dev/staging/prod kubeconfigs
 - **Air-gapped or restricted networks**: pre-built image, no runtime `curl | bash`. the AWS CLI archive is verified against the AWS CLI team's PGP signature and kubectl against its sha256 at build time
 
