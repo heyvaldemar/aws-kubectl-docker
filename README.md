@@ -141,7 +141,7 @@ docker buildx imagetools inspect heyvaldemar/aws-kubectl:2.0.0 \
 - **Nothing a pipeline relied on yesterday disappears today.** Before anything is published, every build is compared with the image already published under the same tag: every executable on its `PATH` (508 today, advertised or not), the user, `HOME`, working directory, entrypoint, command and `PATH`, the AWS CLI major, and kubectl no older and, on a `kube-<minor>` tag, on that minor. A removal has to be named in `tests/contract-removed.tsv` and the changelog. The test is shown each break it exists for (`tests/plants.tsv`).
 - Weekly scheduled rebuilds (`cron: "0 6 * * 1"`) reinstall the packages the image adds on top of the base from the current Ubuntu archive, and fetch the current stable kubectl and AWS CLI. They do not move the pinned base layers; that takes a digest bump.
 - CI lints the Dockerfile with `hadolint` and shell scripts with `shellcheck` before any build runs.
-- Every third-party GitHub Action is pinned to a commit SHA with a version comment, with one exception: `release-assets.yml` calls the SLSA generator's reusable workflow by tag (`@v2.1.0`), because the generator verifies its own reference at run time and refuses a SHA. OpenSSF Scorecard counts that line against Pinned-Dependencies.
+- Every third-party GitHub Action is pinned to a commit SHA with a version comment, with one exception: `release-assets.yml` and `publish.yml` call the SLSA generator's reusable workflow by tag (`@v2.1.0`), because the generator verifies its own reference at run time and refuses a SHA. `publish.yml` hands it the Docker Hub token, as it does `docker/login-action`: the generator needs to write the provenance next to the image. OpenSSF Scorecard counts those lines against Pinned-Dependencies.
 - Build arguments `VCS_REF` and `BUILD_DATE` are stamped into `org.opencontainers.image.revision` and `org.opencontainers.image.created`, and the resolved kubectl release is exposed via `io.heyvaldemar.kubectl.version` and `/etc/kube-version`.
 - Every published digest is cosign-signed via Sigstore keyless OIDC using the GitHub Actions identity for this repository, with two exceptions, both runs that never reached signing: the 2.2.0 release image (`2.2.0`, `v2.2.0`, `kube-v1.37.1`), and the image `latest`, `edge` and `kube-1.37` named from 2 November 2026 15:37 UTC to 4 November 04:33 UTC (`sha256:3276567dbfa2…`, no tag names it now), whose signing was skipped when the attestation failed. See the CHANGELOG.
 - **A tag never names an unsigned image.** The build pushes the image by digest, with no tag. It is signed, then attested, its signature is checked on Docker Hub, and only then do the tags point at it; a run that cannot sign names nothing, and every tag keeps naming what it named. Afterwards every tag is read back from Docker Hub, and the run fails if the digest it names has no signature that verifies as this repository's publish workflow. Before anything is published, the `signing` job runs the same steps on a local registry with each failure planted: the attestation failing, signing failing or silently skipped (no tag is created, and `latest` stays on the earlier signed image), a tag moved to an image this workflow did not sign.
@@ -152,7 +152,7 @@ docker buildx imagetools inspect heyvaldemar/aws-kubectl:2.0.0 \
 
 ### Verifying signatures, SBOMs and the VEX
 
-Everything below runs on a machine that has nothing from this repository. Install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), [grype](https://github.com/anchore/grype#installation) and `jq`. The commands are the ones [`scripts/verify-release.sh`](scripts/verify-release.sh) runs, and a test fails if this page and the script disagree. Images published before the first release after 2 December 2026 carry the signature but not the SBOM and VEX attestations; `cosign verify-attestation` finds nothing on them.
+Everything below runs on a machine that has nothing from this repository. Install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), [slsa-verifier](https://github.com/slsa-framework/slsa-verifier#installation), [grype](https://github.com/anchore/grype#installation) and `jq`. The commands are the ones [`scripts/verify-release.sh`](scripts/verify-release.sh) runs, and a test fails if this page and the script disagree. Images published before the first release after 2 December 2026 carry the signature but not the SBOM and VEX attestations; `cosign verify-attestation` finds nothing on them.
 
 Name the tag, and the three digests it points at:
 
@@ -160,6 +160,8 @@ Name the tag, and the three digests it points at:
 IMAGE=heyvaldemar/aws-kubectl
 TAG=latest
 ISSUER=https://token.actions.githubusercontent.com
+SOURCE=github.com/heyvaldemar/aws-kubectl-docker
+BRANCH=main
 ID_REGEXP='^https://github.com/heyvaldemar/aws-kubectl-docker/.github/workflows/publish.yml@refs/(heads/main|tags/v.+)$'
 INDEX="$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{.Manifest.Digest}}')"
 AMD64="$(docker buildx imagetools inspect "$IMAGE:$TAG" --raw | jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest')"
@@ -184,6 +186,12 @@ done
 cosign verify-attestation "$IMAGE@$INDEX" --type openvex --certificate-identity-regexp "$ID_REGEXP" --certificate-oidc-issuer "$ISSUER"
 ```
 
+**The SLSA provenance.** It must tie each digest to this source repository and its `main` branch. The provenance is made by `slsa-github-generator` in a job of its own and attached to the digest as a signed attestation; `slsa-verifier` needs no GitHub login:
+
+```bash
+slsa-verifier verify-image "$IMAGE@$INDEX" --source-uri "$SOURCE" --source-branch "$BRANCH"
+```
+
 **The scanner, with and without the VEX.** The VEX is a file you can take out of the attestation (the newest, if a re-run attached more than one):
 
 ```bash
@@ -192,7 +200,7 @@ grype "$IMAGE@$AMD64"
 grype "$IMAGE@$AMD64" --vex vex.openvex.json
 ```
 
-The VEX is honest about what has been reviewed: a finding nobody has reviewed is `under_investigation`, and the VEX never says better ([`vex/decisions.json`](vex/decisions.json) holds only what a person decided and why). To read an SBOM, take `.predicate` out of the `spdxjson` or `cyclonedx` attestation the way the VEX is taken out above.
+**What the VEX says, and what it does not.** This image is Ubuntu 26.04 with AWS CLI v2, kubectl and the tools a deploy job calls, and CI jobs this repository does not see run it, so nothing in it can honestly be called out of the execute path, and **no finding is called `not_affected`**: that status needs a check that runs on every image, and this image has none. Each finding the scanner reports is `affected`, with the action that follows: no fix exists in Ubuntu yet, a fix exists in Ubuntu (it reaches the image with the Monday rebuild for the packages the `Dockerfile` installs, and with the base image's pin, which moves by a pull request, for the rest), or a fix exists in AWS CLI or kubectl (both are downloaded at their newest release when the image is built, so the Monday rebuild takes it once upstream has released it). None is left `under_investigation`. The rules are in [`vex/decisions.json`](vex/decisions.json), the generator is [`scripts/make-vex.py`](scripts/make-vex.py), and a test plants each rule it exists for. The VEX does not shorten the scanner's list; it says what is done about each finding. To read an SBOM, take `.predicate` out of the `spdxjson` or `cyclonedx` attestation the way the VEX is taken out above.
 
 ## Tag management
 

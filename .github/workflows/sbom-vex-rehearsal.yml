@@ -86,4 +86,5 @@ jobs:
       - name: Verify the copy the way the README says
         env:
           IDENTITY_REGEXP: ^https://github.com/${{ github.repository }}/.github/workflows/sbom-vex-rehearsal.yml@refs/.+$
+          SKIP_PROVENANCE: the copy is signed by this workflow; its provenance is the published image's own
         run: scripts/verify-release.sh "$COPY" "${{ steps.copy.outputs.tag }}"
