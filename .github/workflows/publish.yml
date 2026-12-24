@@ -115,6 +115,11 @@ jobs:
       - name: Smoke test
         run: ./scripts/smoke-test.sh aws-kubectl:local
 
+      # Every program that is not a distribution package's has its licence in
+      # the image, and the label names those licences.
+      - name: The image says whose software is in it
+        run: ./tests/licences-test.sh aws-kubectl:local
+
       # A test that cannot fail is not a test: each promise is broken in a
       # copy of the Dockerfile, the image rebuilt, and the run fails if the
       # smoke test stays green.
@@ -133,9 +138,9 @@ jobs:
             ./scripts/contract-test.sh aws-kubectl:local "heyvaldemar/aws-kubectl:kube-${MINOR}" "$MINOR"
           fi
 
-      - name: The smoke and contract tests, shown each violation they exist for
+      - name: The smoke, licence and contract tests, shown each violation they exist for
         if: matrix.line.newest
-        run: python3 tests/plant-violations.py -- bash -c 'docker build -q -t aws-kubectl:plant . >/dev/null && ./scripts/smoke-test.sh aws-kubectl:plant >/dev/null 2>&1 && ./scripts/contract-test.sh aws-kubectl:plant heyvaldemar/aws-kubectl:latest'
+        run: python3 tests/plant-violations.py -- bash -c 'docker build -q -t aws-kubectl:plant . >/dev/null && ./tests/licences-test.sh aws-kubectl:plant >/dev/null 2>&1 && ./scripts/smoke-test.sh aws-kubectl:plant >/dev/null 2>&1 && ./scripts/contract-test.sh aws-kubectl:plant heyvaldemar/aws-kubectl:latest'
 
       # The AWS CLI team's key expires 2027-07-01. Thirty days before, this
       # goes red, so the refresh is a pull request and not a broken build.
@@ -385,7 +390,7 @@ jobs:
             org.opencontainers.image.title=aws-kubectl
             org.opencontainers.image.description=Ubuntu 26.04 image bundling AWS CLI v2, kubectl, jq, envsubst, curl and ca-certificates for CI/CD and local tooling.
             org.opencontainers.image.vendor=heyvaldemar
-            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.licenses=MIT AND Apache-2.0
             io.heyvaldemar.kubectl.version=${{ steps.kube.outputs.version }}
 
       # COSIGN IS INSTALLED BEFORE ANYTHING IS PUSHED. On 5 November 2026, in
