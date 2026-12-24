@@ -55,6 +55,7 @@ RUN KARCH="${TARGETARCH:-$(dpkg --print-architecture)}" \
  && rm -rf "$GNUPGHOME" awscliv2.sig gpg.status \
  && unzip -q awscliv2.zip \
  && ./aws/install --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli \
+ && install -D -m 0644 aws/THIRD_PARTY_LICENSES /build/licenses/aws-cli/THIRD_PARTY_LICENSES \
  && rm -rf awscliv2.zip aws \
  # ----- kubectl (versioned + checksum verification) -----
  && if [ "${KUBE_VERSION}" = "latest" ]; then \
@@ -100,6 +101,12 @@ COPY --from=builder /usr/local/aws-cli /usr/local/aws-cli
 COPY --from=builder /usr/local/bin/kubectl /usr/local/bin/kubectl
 COPY --from=builder /build/kube-version /etc/kube-version
 
+# WHOSE SOFTWARE THIS IS. The licences of what no Ubuntu package installs, and
+# the list of third-party licences AWS ships in the AWS CLI archive. The label
+# below names them; tests/licences-test.sh keeps the two and the programs in step.
+COPY licenses/ /licenses/
+COPY --from=builder /build/licenses/ /licenses/
+
 # Recreate the `aws` and `aws_completer` entry-point symlinks. The aws-cli v2
 # binary uses a relative RPATH to find its bundled libpython, so it must run
 # from inside /usr/local/aws-cli/v2/current/ — COPY would dereference the
@@ -114,7 +121,7 @@ LABEL org.opencontainers.image.title="aws-kubectl" \
       org.opencontainers.image.source="https://github.com/heyvaldemar/aws-kubectl-docker" \
       org.opencontainers.image.documentation="https://github.com/heyvaldemar/aws-kubectl-docker#readme" \
       org.opencontainers.image.url="https://hub.docker.com/r/heyvaldemar/aws-kubectl" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="MIT AND Apache-2.0" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       io.heyvaldemar.kubectl.version="${KUBE_VERSION}"

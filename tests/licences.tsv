@@ -1,0 +1,5 @@
+# Programs on PATH that no distribution package owns.
+# program	directory in the image with its licence	SPDX name
+aws	/licenses/aws-cli	Apache-2.0
+aws_completer	/licenses/aws-cli	Apache-2.0
+kubectl	/licenses/kubectl	Apache-2.0

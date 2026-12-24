@@ -6,7 +6,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/heyvaldemar/aws-kubectl-docker/badge)](https://scorecard.dev/viewer/?uri=github.com/heyvaldemar/aws-kubectl-docker)
 [![Cosign Verified](https://img.shields.io/badge/cosign-verified-brightgreen?logo=sigstore)](https://github.com/heyvaldemar/aws-kubectl-docker/attestations)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14920/badge)](https://www.bestpractices.dev/projects/14920)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Licences: MIT, Apache-2.0](https://img.shields.io/badge/licences-MIT%20%7C%20Apache--2.0-blue.svg)](#licences)
 
 ## Contents
 
@@ -38,10 +38,11 @@
   - [Security Notes](#security-notes)
   - [Run as root (override)](#run-as-root-override)
   - [Standardization reference](#standardization-reference)
+  - [Licences](#licences)
   - [Bugs, changes and vulnerabilities](#bugs-changes-and-vulnerabilities)
   - [About the maintainer](#about-the-maintainer)
 
-This image bundles AWS CLI v2 (`aws`) and kubectl on Ubuntu 26.04. It also includes `jq`, `curl`, `unzip`, and `envsubst` (from `gettext-base`). Perfect for CI/CD steps, automation, and reproducible local scripting.
+This image bundles AWS CLI v2 (`aws`) and kubectl on Ubuntu 26.04. It also includes `jq`, `curl`, `unzip`, and `envsubst` (from `gettext-base`). Perfect for CI/CD steps, automation, and reproducible local scripting. Not affiliated with or endorsed by Amazon Web Services or the Kubernetes project.
 
 🐳 Docker Hub: [heyvaldemar/aws-kubectl](https://hub.docker.com/r/heyvaldemar/aws-kubectl)
 
@@ -482,6 +483,19 @@ The patterns in this image are codified as a reusable standard at [`heyvaldemar/
 - Pinning guidance documentation for downstream consumers
 
 Six mandatory phases plus an optional non-root migration phase for repos with existing `:latest` audiences. Eight production-grounded pitfalls drawn from this repo's own PR history.
+
+## Licences
+
+The image is labelled `MIT AND Apache-2.0`. Whose is what:
+
+| What | Licence | Where the text is |
+|---|---|---|
+| This repository: the `Dockerfile`, the scripts, the tests | MIT | [LICENSE](LICENSE) |
+| kubectl, from the Kubernetes project | Apache-2.0 | `/licenses/kubectl` in the image |
+| AWS CLI v2, from Amazon Web Services | Apache-2.0 | `/licenses/aws-cli` in the image, with `THIRD_PARTY_LICENSES`, AWS's own list for the libraries inside it |
+| Ubuntu's packages, `jq`, `curl` and `unzip` among them | each its own | `/usr/share/doc/<package>/copyright` in the image |
+
+`tests/licences-test.sh` runs on every build. It fails when a program that no Ubuntu package installed has no licence in the image, or when the label names other licences than the ones there.
 
 ## Bugs, changes and vulnerabilities
 

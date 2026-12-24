@@ -8,3 +8,7 @@
 "Dockerfile"	"USER 10001:0"	"RUN rm -f /usr/bin/tar\nUSER 10001:0"	"a tool users call but the image never advertised (tar) disappears"
 "Dockerfile"	"WORKDIR /home/app"	"WORKDIR /tmp"	"the working directory pipelines rely on moves"
 "Dockerfile"	" \\\n && chmod -R g=u /home/app"	""	"HOME writable only by UID 10001, not by the arbitrary UID with GID 0 that OpenShift restricted-v2 assigns"
+"Dockerfile"	"COPY licenses/ /licenses/\n"	""	"the licences of AWS CLI and kubectl left out of the image"
+"Dockerfile"	"WORKDIR /home/app"	"RUN cp /usr/local/bin/kubectl /usr/local/bin/one-more-tool\nWORKDIR /home/app"	"a program added without its licence"
+"Dockerfile"	"org.opencontainers.image.licenses=\"MIT AND Apache-2.0\""	"org.opencontainers.image.licenses=\"MIT\""	"the label says MIT alone"
+".github/workflows/publish.yml"	"org.opencontainers.image.licenses=MIT AND Apache-2.0"	"org.opencontainers.image.licenses=MIT"	"the label publish.yml sets over the Dockerfile's says MIT alone"
