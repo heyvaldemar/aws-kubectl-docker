@@ -494,8 +494,9 @@ The image is labelled `MIT AND Apache-2.0`. Whose is what:
 | kubectl, from the Kubernetes project | Apache-2.0 | `/licenses/kubectl` in the image |
 | AWS CLI v2, from Amazon Web Services | Apache-2.0 | `/licenses/aws-cli` in the image, with `THIRD_PARTY_LICENSES`, AWS's own list for the libraries inside it |
 | Ubuntu's packages, `jq`, `curl` and `unzip` among them | each its own | `/usr/share/doc/<package>/copyright` in the image |
+| Pebble, which Ubuntu's base image carries outside any package and nothing here uses | GPL-3.0 | [canonical/pebble](https://github.com/canonical/pebble) |
 
-`tests/licences-test.sh` runs on every build. It fails when a program that no Ubuntu package installed has no licence in the image, or when the label names other licences than the ones there.
+`tests/licences-test.sh` runs on every build. It fails when a program that neither Ubuntu's base image nor a package brought has no licence in the image, or when the label names other licences than the ones there.
 
 ## Bugs, changes and vulnerabilities
 

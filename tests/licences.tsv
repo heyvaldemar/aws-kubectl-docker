@@ -1,4 +1,4 @@
-# Programs on PATH that no distribution package owns.
+# Programs on PATH that neither the base image nor a distribution package brought.
 # program	directory in the image with its licence	SPDX name
 aws	/licenses/aws-cli	Apache-2.0
 aws_completer	/licenses/aws-cli	Apache-2.0

@@ -6,14 +6,15 @@
 # Kept the same in heyvaldemar/aws-kubectl-docker, kubectl-docker and
 # os-shell-docker.
 #
-# A program on the image's PATH comes from a distribution package, which
-# installs its own licence under /usr/share/doc, or from somewhere else: a
-# release the Dockerfile downloads or builds. tests/licences.tsv names every
-# program of the second kind, the directory in the image that holds its
-# licence, and the licence's SPDX name. This fails when:
+# A program on the image's PATH comes from the distribution's base image, from
+# one of its packages, which installs its own licence under /usr/share/doc, or
+# from somewhere else: a release the Dockerfile downloads or builds.
+# tests/licences.tsv names every program of the third kind, the directory in
+# the image that holds its licence, and the licence's SPDX name. This fails
+# when:
 #
-#   - a program no package owns is not in that list, so somebody added one and
-#     not its licence;
+#   - a program neither the base image nor a package brought is not in that
+#     list, so somebody added one and not its licence;
 #   - the list names a program the image does not have;
 #   - the directory holds no LICENSE file, or the text of another licence;
 #   - org.opencontainers.image.licenses is anything but MIT, for this
@@ -30,34 +31,56 @@ ok() { echo "OK: $*"; }
 sh_in() { docker run --rm --entrypoint sh "$IMAGE" -c "$1"; }
 entries() { grep -vE '^[[:space:]]*(#|$)' "$LIST"; }
 
-# Every program on PATH, by the file its links end at, less the files the
-# package database lists. The leading /usr is taken off both sides: /bin and
-# /usr/bin are one directory, and packages name either.
-# shellcheck disable=SC2016  # expanded by the container's shell, not this one
-unowned="$(sh_in '
-  set -e
-  export LC_ALL=C
-  tab="$(printf "\t")"
-  cat /var/lib/dpkg/info/*.list | sed "s#^/usr/#/#" | sort -u > /tmp/owned
-  old="$IFS"; IFS=:; set -- $PATH; IFS="$old"
-  for dir in "$@"; do
-    [ -d "$dir" ] || continue
-    for file in "$dir"/*; do
-      if [ -f "$file" ] && [ -x "$file" ]; then
-        printf "%s\t%s\n" "$(readlink -f "$file" | sed "s#^/usr/#/#")" "${file##*/}"
-      fi
-    done
-  done | sort -u -t "$tab" -k 1,1 -k 2,2 > /tmp/programs
-  [ "$(join -t "$tab" /tmp/programs /tmp/owned | wc -l)" -gt 100 ] || { echo "the package database owns almost nothing: this test is reading it wrong" >&2; exit 1; }
-  join -t "$tab" -v 1 /tmp/programs /tmp/owned | cut -f 2 | sort -u
-')"
+# The base image, by the first layer: of the images the Dockerfile starts a
+# stage from, the one this image begins with. What it carries is the
+# distribution's, packaged or not (Debian puts a policy-rc.d there itself,
+# Ubuntu its Pebble), and is not this repository's to name.
+layer() { docker image inspect -f '{{index .RootFS.Layers 0}}' "$1"; }
+base=""
+while read -r ref; do
+  docker image inspect "$ref" >/dev/null 2>&1 || docker pull -q "$ref" >/dev/null
+  if [ "$(layer "$ref")" = "$(layer "$IMAGE")" ]; then base="$ref"; break; fi
+done < <(sed -nE 's/^FROM (--platform=[^ ]+ )?([^ ]+@sha256:[0-9a-f]{64}).*/\2/p' "$ROOT/Dockerfile" | sort -u)
+[ -n "$base" ] || { echo "FAIL: $IMAGE begins with none of the images its Dockerfile names" >&2; exit 1; }
+
+# unowned IMAGE: every program on PATH, by the file its links end at, less the
+# files the package database lists, each with its sha256. The leading /usr is
+# taken off both sides: /bin and /usr/bin are one directory, and packages name
+# either.
+unowned() {
+  # shellcheck disable=SC2016  # expanded by the container's shell, not this one
+  docker run --rm --entrypoint sh "$1" -c '
+    set -e
+    export LC_ALL=C
+    tab="$(printf "\t")"
+    cat /var/lib/dpkg/info/*.list | sed "s#^/usr/#/#" | sort -u > /tmp/owned
+    old="$IFS"; IFS=:; set -- $PATH; IFS="$old"
+    for dir in "$@"; do
+      [ -d "$dir" ] || continue
+      for file in "$dir"/*; do
+        if [ -f "$file" ] && [ -x "$file" ]; then
+          real="$(readlink -f "$file")"
+          printf "%s\t%s\t%s\n" "$(printf "%s" "$real" | sed "s#^/usr/#/#")" "${file##*/}" "$real"
+        fi
+      done
+    done | sort -u -t "$tab" -k 1,1 -k 2,2 > /tmp/programs
+    [ "$(join -t "$tab" /tmp/programs /tmp/owned | wc -l)" -gt 100 ] || { echo "the package database owns almost nothing: this test is reading it wrong" >&2; exit 1; }
+    join -t "$tab" -v 1 /tmp/programs /tmp/owned | while IFS="$tab" read -r _ name real; do
+      printf "%s\t%s\n" "$name" "$(sha256sum "$real" | cut -c 1-64)"
+    done | sort -u
+  '
+}
+here="$(unowned "$IMAGE")"
+theirs="$(unowned "$base")"
+unowned="$(LC_ALL=C comm -23 <(printf '%s\n' "$here") <(printf '%s\n' "$theirs") | cut -f 1 | LC_ALL=C sort -u)"
+ok "the base image, ${base%%@*}, has these of its own outside any package: $(cut -f 1 <<<"$theirs" | tr '\n' ' ')"
 listed="$(entries | cut -f 1 | LC_ALL=C sort -u)"
 
 unlisted="$(LC_ALL=C comm -23 <(printf '%s\n' "$unowned") <(printf '%s\n' "$listed") | tr '\n' ' ')"
 if [ -z "${unlisted// /}" ]; then
-  ok "every program no package owns is in tests/licences.tsv ($(tr '\n' ' ' <<<"$unowned"))"
+  ok "every program added outside a package is in tests/licences.tsv ($(tr '\n' ' ' <<<"$unowned"))"
 else
-  bad "no package owns these, and tests/licences.tsv does not name them: ${unlisted}(add each with its licence)"
+  bad "neither the base image nor a package brought these, and tests/licences.tsv does not name them: ${unlisted}(add each with its licence)"
 fi
 absent="$(LC_ALL=C comm -13 <(printf '%s\n' "$unowned") <(printf '%s\n' "$listed") | tr '\n' ' ')"
 if [ -z "${absent// /}" ]; then ok "every program in tests/licences.tsv is in the image"; else bad "in tests/licences.tsv and not in the image: $absent"; fi
