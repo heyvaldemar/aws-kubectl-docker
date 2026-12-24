@@ -8,40 +8,6 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14920/badge)](https://www.bestpractices.dev/projects/14920)
 [![Licences: MIT, Apache-2.0](https://img.shields.io/badge/licences-MIT%20%7C%20Apache--2.0-blue.svg)](#licences)
 
-## Contents
-
-- [aws-kubectl Docker Image](#aws-kubectl-docker-image)
-  - [Contents](#contents)
-  - [Why this image?](#why-this-image)
-  - [Prerequisites](#prerequisites)
-  - [Getting started](#getting-started)
-  - [Pinning guidance](#pinning-guidance)
-  - [Features](#features)
-    - [Typical use cases](#typical-use-cases)
-  - [Supply chain](#supply-chain)
-    - [Verifying signatures](#verifying-signatures)
-  - [Tag management](#tag-management)
-  - [Breaking Changes in v2.0](#breaking-changes-in-v20)
-    - [For most users: no changes needed](#for-most-users-no-changes-needed)
-    - [For users mounting volumes](#for-users-mounting-volumes)
-    - [Staying on v1.x](#staying-on-v1x)
-  - [Mounting credentials](#mounting-credentials)
-  - [Running the Container](#running-the-container)
-    - [Execute commands directly (no shell)](#execute-commands-directly-no-shell)
-  - [Build Instructions](#build-instructions)
-    - [Local single-arch (dev)](#local-single-arch-dev)
-    - [Pin a specific kubectl](#pin-a-specific-kubectl)
-    - [Stamp revision and build date (recommended for release builds)](#stamp-revision-and-build-date-recommended-for-release-builds)
-    - [Multi-arch build \& push (amd64 + arm64)](#multi-arch-build--push-amd64--arm64)
-  - [Local Build \& Test (using the repo script)](#local-build--test-using-the-repo-script)
-    - [Optional “real” checks (with mounted config)](#optional-real-checks-with-mounted-config)
-  - [Security Notes](#security-notes)
-  - [Run as root (override)](#run-as-root-override)
-  - [Standardization reference](#standardization-reference)
-  - [Licences](#licences)
-  - [Bugs, changes and vulnerabilities](#bugs-changes-and-vulnerabilities)
-  - [About the maintainer](#about-the-maintainer)
-
 This image bundles AWS CLI v2 (`aws`) and kubectl on Ubuntu 26.04. It also includes `jq`, `curl`, `unzip`, and `envsubst` (from `gettext-base`). Perfect for CI/CD steps, automation, and reproducible local scripting. Not affiliated with or endorsed by Amazon Web Services or the Kubernetes project.
 
 🐳 Docker Hub: [heyvaldemar/aws-kubectl](https://hub.docker.com/r/heyvaldemar/aws-kubectl)
@@ -100,7 +66,7 @@ Runs as non-root by default (UID 10001). See [Mounting credentials](#mounting-cr
 For production use, pin to an immutable semver tag, or follow your cluster's Kubernetes minor:
 
 - ✅ Stable: `heyvaldemar/aws-kubectl:2.3.2`, immutable on Docker Hub, never purged, cosign-signed
-- ✅ Follow your cluster: `heyvaldemar/aws-kubectl:kube-1.37` (also `kube-1.36`, `kube-1.35`). Rebuilt every week with the current patch release and security updates, and never moved to another kubectl minor. `latest` follows the newest minor, so a pipeline on `latest` gets kubectl 1.38 the week it ships; kubectl is supported within one minor of the API server, which a cluster on 1.35 would no longer be.
+- ✅ Follow your cluster: `heyvaldemar/aws-kubectl:kube-1.38` (also `kube-1.37`, `kube-1.36`). Rebuilt every week with the current patch release and security updates, and never moved to another kubectl minor. `latest` follows the newest minor, so a pipeline on `latest` gets kubectl 1.38 the week it ships; kubectl is supported within one minor of the API server, which a cluster on 1.35 would no longer be.
 - ⛔ Unsigned: `2.2.0`, `v2.2.0` and `kube-v1.37.1` (one digest) were published without a cosign signature and, being immutable, stay unsigned. Use `2.2.1` instead; see the [CHANGELOG](CHANGELOG.md).
 - ⚠️ Fragile: `heyvaldemar/aws-kubectl:sha-1dfda81`. Short-SHA tags are deleted after 90 days
 
@@ -210,7 +176,7 @@ Tags fall into six categories:
 - **Exact semver** (`:2.0.0`, `:v2.0.0`): immutable on Docker Hub; the digest under these tags never changes after first push. Recommended for production pins.
 - **Rolling semver** (`:2.0`, `:2`): mutable; re-targets to the newest patch (and minor) within the major on each release. Kept forever.
 - **Floating channels** (`:latest`, `:edge`): updated on every main build and by the weekly rebuild; kept forever. `:v1-maintenance` is frozen at its 2026-04-22 build (end of support 2026-07-20).
-- **Kubernetes minor lines** (`:kube-1.37`, `:kube-1.36`, `:kube-1.35`): mutable; the three newest Kubernetes minors, the window upstream supports, each rebuilt every week and on every main build with its current patch release. A line stops moving when it falls out of the three. Kept forever.
+- **Kubernetes minor lines** (`:kube-1.38`, `:kube-1.37`, `:kube-1.36`): mutable; the three newest Kubernetes minors, the window upstream supports, each rebuilt every week and on every main build with its current patch release. A line stops moving when it falls out of the three. Kept forever.
 - **Kubernetes-version pin** (`:kube-v1.36.0`): generated only on semver releases. Tracks the kubectl release packaged into the image at the time of that release. Immutable on Docker Hub; kept forever. `kube-v1.37.1` is unsigned (see Pinning guidance).
 - **Short-SHA builds** (`:sha-<7char>`): produced by CI for every commit to main. Immutable while live; retained for 90 days, then automatically deleted by the `Docker Hub Tag Cleanup` workflow.
 
@@ -309,151 +275,14 @@ docker run --rm \
   heyvaldemar/aws-kubectl kubectl get nodes
 ```
 
-## Build instructions
-
-The `Dockerfile` accepts the following build arguments:
-
-| ARG          | Default    | Purpose                                                                  |
-|--------------|------------|--------------------------------------------------------------------------|
-| `KUBE_VERSION` | `latest` | Pin a specific `kubectl` release (e.g. `v1.30.6`). `latest` fetches the current stable from `dl.k8s.io`. |
-| `VCS_REF`      | `unknown`| Commit SHA, stamped into `org.opencontainers.image.revision`.             |
-| `BUILD_DATE`   | `unknown`| ISO-8601 build timestamp, stamped into `org.opencontainers.image.created`.|
-| `TARGETARCH`   | auto     | Target architecture (`amd64`/`arm64`). Supplied automatically by `buildx`.|
-
-### Local single-arch (dev)
-
-```bash
-# From the folder with the Dockerfile
-docker build -t aws-kubectl:local .
-```
-
-### Pin a specific kubectl
-
-```bash
-docker build --build-arg KUBE_VERSION=v1.30.6 \
-  -t aws-kubectl:local .
-```
-
-If `KUBE_VERSION` is omitted, the build fetches the latest stable from `dl.k8s.io`.
-
-### Stamp revision and build date (recommended for release builds)
-
-```bash
-docker build \
-  --build-arg KUBE_VERSION=v1.30.6 \
-  --build-arg VCS_REF="$(git rev-parse HEAD)" \
-  --build-arg BUILD_DATE="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
-  -t aws-kubectl:local .
-```
-
-### Multi-arch build & push (amd64 + arm64)
-
-```bash
-docker buildx create --name x --use || docker buildx use x
-
-# Generic tag (no OS name in the tag)
-docker buildx build \
-  --platform linux/amd64,linux/arm64 \
-  --build-arg VCS_REF="$(git rev-parse HEAD)" \
-  --build-arg BUILD_DATE="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
-  -t heyvaldemar/aws-kubectl:latest \
-  --push .
-
-# Or pin kubectl in a tag users can reason about
-KUBE_VERSION=v1.30.6
-docker buildx build \
-  --platform linux/amd64,linux/arm64 \
-  --build-arg KUBE_VERSION=$KUBE_VERSION \
-  --build-arg VCS_REF="$(git rev-parse HEAD)" \
-  --build-arg BUILD_DATE="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
-  -t heyvaldemar/aws-kubectl:kube-$KUBE_VERSION \
-  --push .
-```
-
-Verify:
-
-```bash
-docker buildx imagetools inspect heyvaldemar/aws-kubectl:latest
-```
-
-> Optional supply-chain flags (if you want SBOM/provenance):
-> `--sbom=true --provenance=true`
-
-## Local build & test (using the repo script)
-
-This repo includes `scripts/smoke-test.sh` to validate the tools in the image. CI runs it on every push and pull request against an image built from the commit, before anything is published: the publish job waits for it. It also checks that the image runs as UID 10001 with a writable `HOME`, and [`tests/plant-violations.py`](tests/plant-violations.py) proves the test can fail by rebuilding the image with each promise broken, five ways listed in [`tests/plants.tsv`](tests/plants.tsv): running as root, jq or envsubst left out, the version marker not matching kubectl, and `HOME` left unwritable.
-
-1. **Build locally**
+## Build it yourself
 
 ```bash
 docker build -t aws-kubectl:local .
+./scripts/smoke-test.sh aws-kubectl:local
 ```
 
-2. **Run the smoke test**
-
-```bash
-chmod +x scripts/smoke-test.sh
-./scripts/smoke-test.sh                # defaults to aws-kubectl:local
-./scripts/smoke-test.sh your/tag:dev   # test any tag you pass
-```
-
-The script checks:
-
-- OS/arch
-- Versions: AWS CLI, kubectl (client), jq, envsubst, curl, unzip
-- That `/etc/kube-version` matches `kubectl version --client`
-- That the image runs as UID 10001, GID 0, with a writable `HOME=/home/app`
-- Binary locations & CA bundle
-- HTTPS reachability (header-only)
-- (Optional) AWS STS + `kubectl` cluster calls if you mount `~/.aws` / `~/.kube`
-
-<details>
-<summary>Quick verification one-liners (click to expand)</summary>
-
-```bash
-IMG=aws-kubectl:local
-
-# OS/arch
-docker run --rm $IMG sh -lc 'uname -a; echo -n "Arch: "; uname -m'
-
-# Core tools & versions
-docker run --rm $IMG aws --version
-docker run --rm $IMG kubectl version --client --output=yaml
-docker run --rm $IMG jq --version
-docker run --rm $IMG envsubst --version
-docker run --rm $IMG sh -c 'curl --version | head -n1'
-docker run --rm $IMG sh -c 'unzip -v | head -n2'
-
-# Resolved kubectl release stamped at build time
-docker run --rm $IMG cat /etc/kube-version
-
-# Binaries present where expected
-docker run --rm $IMG sh -c 'ls -l /usr/local/bin/kubectl; for b in aws jq envsubst curl unzip; do command -v "$b"; done'
-
-# CA bundle present + HTTPS sanity
-docker run --rm $IMG sh -c 'ls -lh /etc/ssl/certs/ca-certificates.crt'
-docker run --rm $IMG sh -c 'curl -fsSI -o /dev/null -w "HTTPS OK (%{http_code})\n" https://kubernetes.io'
-```
-
-### Optional “real” checks (with mounted config)
-
-```bash
-# AWS identity (requires valid creds)
-docker run --rm --user "$(id -u):0" \
-  -v ~/.aws:/home/app/.aws \
-  aws-kubectl:local aws sts get-caller-identity
-
-# Current k8s context & nodes (requires valid kubeconfig)
-docker run --rm --user "$(id -u):0" \
-  -v ~/.kube:/home/app/.kube \
-  aws-kubectl:local kubectl config current-context
-
-docker run --rm --user "$(id -u):0" \
-  -v ~/.kube:/home/app/.kube \
-  aws-kubectl:local kubectl get nodes -o wide
-```
-
-</details>
+[docs/building.md](docs/building.md) has the build arguments, the build for both architectures, what the smoke test checks, and the checks with your own credentials mounted.
 
 ## Security notes
 
@@ -472,17 +301,7 @@ docker run --rm --user 0:0 heyvaldemar/aws-kubectl bash
 
 ## Standardization reference
 
-The patterns in this image are codified as a reusable standard at [`heyvaldemar/self-host-repo-hardening-runbook` → `IMAGE-PUBLISHING-RUNBOOK.md`](https://github.com/heyvaldemar/self-host-repo-hardening-runbook/blob/main/IMAGE-PUBLISHING-RUNBOOK.md). If you maintain a Dockerfile-based repo and want to follow the same standard, the runbook covers:
-
-- Multi-stage Dockerfile with base-image digest pinning
-- Full OCI labels (`org.opencontainers.image.*`)
-- BuildKit attestations (SBOM + SLSA `provenance: mode=max`)
-- Cosign keyless signing via Sigstore (with rationale for pinning Cosign v2.6.6 over v3.x)
-- Tag retention + Docker Hub immutability policy
-- Weekly base-image rebuild via cron
-- Pinning guidance documentation for downstream consumers
-
-Six mandatory phases plus an optional non-root migration phase for repos with existing `:latest` audiences. Eight production-grounded pitfalls drawn from this repo's own PR history.
+How this image is built, signed, tagged and rebuilt is written up as a standard for any repository with a Dockerfile: [`IMAGE-PUBLISHING-RUNBOOK.md`](https://github.com/heyvaldemar/self-host-repo-hardening-runbook/blob/main/IMAGE-PUBLISHING-RUNBOOK.md), six phases, an optional move to a non-root user, and the pitfalls this repository met on the way.
 
 ## Licences
 

@@ -54,6 +54,11 @@ jobs:
       - name: README.md shows every command scripts/verify-release.sh runs
         run: tests/readme-commands.sh
 
+      # Docker Hub drops what comes after 25,000 bytes, and a link it cannot
+      # place is a 404 there.
+      - name: Docker Hub can show the whole README, with links that work
+        run: python3 -I tests/docker-hub-page.py
+
   versions:
     name: Resolve the kubectl lines to build
     runs-on: ubuntu-latest
@@ -661,3 +666,4 @@ jobs:
           repository: ${{ env.IMAGE_NAME }}
           short-description: "AWS CLI v2 + kubectl on Ubuntu 26.04. Rebuilt weekly. Signed, SBOM, VEX, SLSA L3."
           readme-filepath: ./README.md
+          enable-url-completion: true
