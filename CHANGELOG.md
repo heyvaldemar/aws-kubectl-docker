@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Docker Hub shows the whole README again.** It keeps 25,000 bytes of a page and had dropped the last 5,400: the security notes, the licences and how to report a vulnerability. How to build and test the image moved to [`docs/building.md`](docs/building.md), and the contents list is gone.
+- **The README names the Kubernetes minors the image has**: `kube-1.38`, `kube-1.37` and `kube-1.36`. It still said 1.37, 1.36 and 1.35.
+- **The links on the Docker Hub page work.** Docker Hub does not know this repository, so `LICENSE`, `SECURITY.md` and every other relative link of the README led to a 404 there. The publish workflow now sends them written out in full, and `tests/docker-hub-page.py` fails when a link leads nowhere or when the page would be longer than the 25,000 bytes Docker Hub keeps.
 - **The image says which licences it carries.** `org.opencontainers.image.licenses` said `MIT`, which is the licence of this repository's files, not of kubectl and AWS CLI v2, which are Apache-2.0. It is now `MIT AND Apache-2.0`, the texts are in `/licenses`, with the third-party list AWS ships in the AWS CLI archive, and the README has a Licences section. No program changes.
 
 ## [2.3.4] - 2026-12-08
