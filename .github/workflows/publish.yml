@@ -2,8 +2,9 @@ name: Publish Docker Image
 
 on:
   push:
+    # No tags: a release builds nothing. release-image.yml gives the image main
+    # built from the release's commit its version.
     branches: [main]
-    tags: ["v*.*.*"]
   pull_request:
     branches: [main]
   schedule:
@@ -286,6 +287,13 @@ jobs:
           MOVED_OUTCOME: ${{ steps.moved.outcome }}
         run: ./tests/signing-plants.sh check
 
+      # release-image.yml runs these two scripts against Docker Hub; here they
+      # run against the same local registry, with each thing they must refuse
+      # or leave alone.
+      - name: Naming a release, shown each thing it must refuse or leave alone
+        if: ${{ !cancelled() }}
+        run: ./tests/release-plants.sh
+
   build:
     name: Build and publish kubectl ${{ matrix.line.minor }}
     runs-on: ubuntu-latest
@@ -315,24 +323,6 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "kubectl $VERSION"
 
-      - name: Is this kubectl version's tag still free?
-        if: matrix.line.newest
-        # kube-<version> is immutable on Docker Hub: it names the first image
-        # that shipped this kubectl and can never be moved. A release that keeps
-        # the same kubectl must leave it where it is, or the push is refused
-        # after the version tags are already out and nothing gets signed.
-        id: kubetag
-        env:
-          KUBE_VERSION: ${{ steps.kube.outputs.version }}
-        run: |
-          set -euo pipefail
-          code="$(curl -s -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/${IMAGE_NAME}/tags/kube-${KUBE_VERSION}")"
-          case "$code" in
-            200) echo "free=false" >> "$GITHUB_OUTPUT"; echo "kube-${KUBE_VERSION} already names an image; it stays where it is" ;;
-            404) echo "free=true" >> "$GITHUB_OUTPUT"; echo "kube-${KUBE_VERSION} is free" ;;
-            *) echo "::error::Docker Hub answered $code for kube-${KUBE_VERSION}; cannot tell whether the tag is free"; exit 1 ;;
-          esac
-
       - name: Is sha-<commit> still free on Docker Hub
         if: matrix.line.newest
         id: shatag
@@ -350,6 +340,11 @@ jobs:
         id: meta-build
         run: |
           set -euo pipefail
+          # The version the image says it is, from the changelog: a release names
+          # an image that already exists, so the image has to know it first.
+          version="$(scripts/image-version.sh "$GITHUB_SHA")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "this commit builds version ${version}"
           echo "build_date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
           echo "vcs_ref=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
@@ -375,27 +370,24 @@ jobs:
             latest=false
           # sha-<commit> is emitted only while Docker Hub does not hold it. The tag
           # is immutable there, and any run that rebuilds a commit already
-          # published (a release tag, the weekly schedule, a manual dispatch)
-          # would try to move it, fail after pushing the other tags, and skip
-          # signing. That is how v2.2.0 shipped unsigned.
-          # Only the newest line moves latest, edge, the release tags and the
-          # immutable per-commit and per-version tags; every line moves its own
-          # kube-<minor>, which is not immutable on Docker Hub.
+          # published (the weekly schedule, a manual dispatch) would try to move
+          # it, fail after pushing the other tags, and skip signing. That is how
+          # v2.2.0 shipped unsigned.
+          # Only the newest line moves latest, edge and the immutable per-commit
+          # tag; every line moves its own kube-<minor>, which is not immutable on
+          # Docker Hub. The release's names (2.4.0, 2.4, 2, kube-v1.38.0) are not
+          # made here: release-image.yml gives them to the image sha-<commit> names.
           tags: |
             type=raw,value=latest,enable=${{ matrix.line.newest && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
             type=raw,value=edge,enable=${{ matrix.line.newest && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
-            type=ref,event=tag,enable=${{ matrix.line.newest }}
-            type=semver,pattern={{version}},enable=${{ matrix.line.newest }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ matrix.line.newest }}
-            type=semver,pattern={{major}},enable=${{ matrix.line.newest }}
             type=sha,prefix=sha-,format=short,enable=${{ matrix.line.newest && github.ref_type == 'branch' && steps.shatag.outputs.free == 'true' }}
-            type=raw,value=kube-${{ steps.kube.outputs.version }},enable=${{ matrix.line.newest && startsWith(github.ref, 'refs/tags/') && steps.kubetag.outputs.free == 'true' }}
             type=raw,value=kube-${{ matrix.line.minor }}
           labels: |
             org.opencontainers.image.title=aws-kubectl
             org.opencontainers.image.description=Ubuntu 26.04 image bundling AWS CLI v2, kubectl, jq, envsubst, curl and ca-certificates for CI/CD and local tooling.
             org.opencontainers.image.vendor=heyvaldemar
             org.opencontainers.image.licenses=MIT AND Apache-2.0
+            org.opencontainers.image.version=${{ steps.meta-build.outputs.version }}
             io.heyvaldemar.kubectl.version=${{ steps.kube.outputs.version }}
 
       # COSIGN IS INSTALLED BEFORE ANYTHING IS PUSHED. On 5 November 2026, in
