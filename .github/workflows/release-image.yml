@@ -1,0 +1,152 @@
+name: Name the released image
+
+# A RELEASE BUILDS NOTHING. Main has already built an image from the commit
+# the release points at, tested it, compared it with the published one, signed
+# it, and given it SBOMs, a VEX and SLSA provenance. This gives that digest the
+# release's version: 2.4.0 is the very image latest was, byte for byte.
+#
+# Until 2.4.0 a release tag started publish.yml again. That second build was a
+# different image from the one main had tested; it moved kube-1.36, kube-1.37
+# and kube-1.38, which are rebuilt weekly and have nothing to do with a
+# release; and its provenance would have named the tag, so the README's
+# `slsa-verifier ... --source-branch main` would have refused those tags until
+# the next Monday. It also did not start at all for 2.3.4, whose commit said
+# [skip ci]: a release on GitHub, no image, and nothing red.
+#
+# A published release starts this even then, and it fails when there is no
+# image to name. Started by hand with a tag, it does the same for a release
+# that exists; what is already in place is left as it is.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "An existing release tag, v1.2.3, whose image should have its names"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-image
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: heyvaldemar/aws-kubectl
+
+jobs:
+  name-image:
+    name: Give the image main built its version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      # Every tag, because 2 and 2.4 follow the highest release only.
+      - name: Checkout, with every release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: What this release may name
+        id: plan
+        env:
+          IMAGE: ${{ env.IMAGE_NAME }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          COMMIT="$(git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}^{commit}")" \
+            || { echo "::error::there is no tag ${RELEASE_TAG}"; exit 1; }
+          RELEASES="$(git tag --list 'v*')"
+          export COMMIT RELEASES
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          scripts/plan-release.sh
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: "v2.6.6"
+
+      - name: Install slsa-verifier
+        uses: slsa-framework/slsa-verifier/actions/installer@ea584f4502babc6f60d9bc799dbbb13c1caa9ee6 # v2.7.1
+
+      - name: Install grype
+        id: grype
+        uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          grype-version: v0.122.1
+
+      - name: Put grype on the path
+        env:
+          CMD: ${{ steps.grype.outputs.cmd }}
+        run: |
+          set -euo pipefail
+          [ -n "${CMD:-}" ] && [ -x "$CMD" ] || { echo "::error::grype was not installed"; exit 1; }
+          printf '%s\n' "$(cd "$(dirname "$CMD")" && pwd)" >> "$GITHUB_PATH"
+
+      # The signature has to be the one publish.yml made on main for this very
+      # commit; any other run's does not count.
+      - name: Main's publish run signed this image, from this commit
+        env:
+          MODE: before-tags
+          IMAGE: ${{ env.IMAGE_NAME }}
+          DIGEST: ${{ steps.plan.outputs.digest }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+          CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/publish.yml@refs/heads/main
+        run: GITHUB_SHA="$COMMIT" scripts/verify-published.sh
+
+      # Before any name moves: the commands the README gives, on this image.
+      - name: It verifies the way the README tells a user to
+        env:
+          COMMIT: ${{ steps.plan.outputs.commit }}
+        run: scripts/verify-release.sh "$IMAGE_NAME" "sha-${COMMIT:0:7}"
+
+      # Main compared its build with latest. People on 2 have another image,
+      # the previous release's, so the comparison is made with that one too.
+      - name: The contract with the image people on the major tag have today
+        env:
+          DIGEST: ${{ steps.plan.outputs.digest }}
+          MAJOR: ${{ steps.plan.outputs.major }}
+        run: |
+          set -euo pipefail
+          docker pull -q "${IMAGE_NAME}@${DIGEST}"
+          scripts/contract-test.sh "${IMAGE_NAME}@${DIGEST}" "${IMAGE_NAME}:${MAJOR}"
+
+      # The first step that can change anything, and the only one with a login.
+      - name: Login to Docker Hub
+        if: steps.plan.outputs.tags != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Name it
+        if: steps.plan.outputs.tags != ''
+        env:
+          IMAGE: ${{ env.IMAGE_NAME }}
+          DIGEST: ${{ steps.plan.outputs.digest }}
+          TAGS: ${{ steps.plan.outputs.tags }}
+        run: scripts/tag-digest.sh
+
+      - name: Every name is on Docker Hub, on that signed image
+        env:
+          IMAGE: ${{ env.IMAGE_NAME }}
+          DIGEST: ${{ steps.plan.outputs.digest }}
+          TAGS: ${{ steps.plan.outputs.names }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+          CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/publish.yml@refs/heads/main
+        run: |
+          set -euo pipefail
+          GITHUB_SHA="$COMMIT" scripts/verify-published.sh
+          # The read-back accepts a tag another run of publish.yml has moved.
+          # Nothing but this workflow moves a release's names, so here each one
+          # has to name this digest.
+          while IFS= read -r ref; do
+            [ -n "$ref" ] || continue
+            named="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
+            [ "$named" = "$DIGEST" ] || { echo "::error::${ref} names ${named}, not ${DIGEST}"; exit 1; }
+            echo "${ref} names ${DIGEST}"
+          done <<< "$TAGS"

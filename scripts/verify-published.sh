@@ -34,8 +34,8 @@
 #   (this run built it, so this run's identity may vouch for it), and the job
 #   still fails, so somebody reads why the signing step did not sign it.
 # - A tag names a digest this run did not push. Another run moved it: the
-#   weekly build, a push to main and a release tag all move kube-<minor>, and
-#   two of them can overlap. That run signs its own image, and gets
+#   weekly build, a push to main and a manual dispatch all move kube-<minor>,
+#   and two of them can overlap. That run signs its own image, and gets
 #   OTHER_RUN_WAIT seconds (300) to do so. A digest this run did not build is
 #   never signed here.
 # - A tag the build pushed is missing, or the registry cannot be read.

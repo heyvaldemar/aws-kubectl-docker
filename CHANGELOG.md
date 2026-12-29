@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-29
+
+**`2` moves from kubectl 1.37 to kubectl 1.38.** Everything else a pipeline uses stays: the user, `HOME`, the working directory, every program on the `PATH`, the AWS CLI major. If your cluster is on Kubernetes 1.36 or older, pin `kube-1.36` (rebuilt every week) or `2.3.3` instead: kubectl is supported within one minor of the API server. `2.3` stays on 2.3.3 with kubectl 1.37.3, and `kube-1.36`, `kube-1.37`, `kube-1.38`, `latest` and `edge` are not touched by this release.
+
+kubectl 1.38 itself removed the `KUBECTL_REMOTE_COMMAND_WEBSOCKETS` and `KUBECTL_PORT_FORWARD_WEBSOCKETS` environment variables, and `kubectl label --list` and `kubectl annotate --list` now refuse to change labels or annotations in the same command. The rest is in the [Kubernetes 1.38 changelog](https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.38.md).
+
+There is no 2.3.4 image. 2.3.4 is a release on GitHub whose commit said `[skip ci]`, so nothing was published for it; its changes are in this one.
+
+### Changed
+
+- **A release names the image `main` built, and builds nothing.** A release tag used to start the publish workflow again. That second build was another image than the one `main` had tested, it moved the weekly `kube-<minor>` tags, and its provenance would have named the tag, so the README's `slsa-verifier … --source-branch main` would have refused them until the next Monday. Now `release-image.yml` finds the image `main` built from the release's commit, checks its signature, attestations and provenance the way the README tells a user to, compares it with the image `2` names, and gives that digest its names: `2.4.0`, `v2.4.0`, `2.4`, `2` and, if it is still free, `kube-v1.38.0`. It fails when `main` published no image from that commit, when the image says it is another version, and when a version tag already names another image. `tests/release-plants.sh` shows it each of these on a local registry.
+- **The image says which version it is.** `org.opencontainers.image.version` was `latest` on every image built from `main`. It is now the newest version in this file, with `+<commit>` after it while there are unreleased changes.
+- AWS CLI 2.44.8 (2.42.5 in 2.3.3), kubectl 1.38.0 (1.37.3), and the current Ubuntu packages. The rebuild that this release names may carry newer patch releases than these; `aws --version` and `/etc/kube-version` say which.
+
 ### Added
 
 - **A test that the image says whose software is in it.** `tests/licences-test.sh` lists every program on the image's `PATH` that neither the base image nor a distribution package brought, and fails when one is not in `tests/licences.tsv`, when its licence's text is not in the image, or when the label names other licences than the list. A program added without its licence now stops the build. `tests/plants.tsv` has a plant for each.
@@ -363,7 +377,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `runAsGroup: 0`, `fsGroup: 0`. See the README "Breaking Changes in v2.0" section
   for the full spec.
 
-[Unreleased]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.3...HEAD
+[Unreleased]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.4...v2.4.0
+[2.3.4]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.3...v2.3.4
 [2.3.3]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.2...v2.3.3
 [2.3.2]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/heyvaldemar/aws-kubectl-docker/compare/v2.3.0...v2.3.1
